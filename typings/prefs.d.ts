@@ -17,6 +17,12 @@ declare namespace _ZoteroTypes {
       "xaiOAuthRefreshToken": string;
       "xaiOAuthExpiresAt": string;
       "xaiOAuthEmail": string;
+      "chatgptOAuthAccessToken": string;
+      "chatgptOAuthRefreshToken": string;
+      "chatgptOAuthExpiresAt": string;
+      "chatgptOAuthEmail": string;
+      "chatgptOAuthClientId": string;
+      "chatgptOAuthHostId": string;
       "model": string;
     };
   }

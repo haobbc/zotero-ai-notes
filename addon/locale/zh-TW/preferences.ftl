@@ -6,3 +6,7 @@ pref-refresh-models = 重新整理模型
 pref-help = { $name } 版本 { $version } { $time }
 pref-xai-login = 以 SuperGrok 登入
 pref-xai-logout = 登出
+pref-chatgpt-login = Continue with ChatGPT
+pref-chatgpt-logout = 登出
+pref-chatgpt-plan = 使用 ChatGPT 方案額度
+pref-chatgpt-usage = 管理用量

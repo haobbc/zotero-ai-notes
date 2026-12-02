@@ -12,7 +12,7 @@ const TOKEN = "https://auth.openai.com/api/accounts/oauth/token";
 const RESOURCE = "https://api.openai.com/v1";
 const SCOPE =
   "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-const PORT = 1455;
+const PORT = Number(process.env.SIWC_PORT) || 1455;
 const REDIRECT = `http://127.0.0.1:${PORT}/auth/callback`;
 
 const saved = fs.existsSync(STATE_FILE)
@@ -133,10 +133,42 @@ const body = (extra) =>
     store: false,
     stream: true,
     instructions: "Reply only with JSON.",
-    input: 'Return {"ok":true}',
+    // The plan-usage endpoint rejects a bare string: "Input must be a list".
+    input: [
+      {
+        role: "user",
+        content: [{ type: "input_text", text: 'Return the JSON {"ok":true}' }],
+      },
+    ],
     ...extra,
   });
-await show(
+// Summarise an SSE stream: event types seen, assembled output text, any error.
+const showStream = async (label, r) => {
+  const raw = await r.text();
+  if (!r.ok) {
+    console.log(`\n[${label}] ${r.status}\n${raw.slice(0, 900)}`);
+    return;
+  }
+  const types = {};
+  let text = "";
+  let err = "";
+  for (const line of raw.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    try {
+      const ev = JSON.parse(line.slice(5));
+      types[ev.type] = (types[ev.type] || 0) + 1;
+      if (ev.type === "response.output_text.delta") text += ev.delta;
+      if (ev.type === "error" || ev.type === "response.failed")
+        err = JSON.stringify(ev).slice(0, 500);
+    } catch {
+      /* [DONE] or keep-alive */
+    }
+  }
+  console.log(
+    `\n[${label}] ${r.status}\nevents: ${JSON.stringify(types)}\ntext: ${text.slice(0, 500)}${err ? `\nerror: ${err}` : ""}`,
+  );
+};
+await showStream(
   "responses+json_object",
   await fetch(`${RESOURCE}/responses`, {
     method: "POST",
@@ -144,12 +176,42 @@ await show(
     body: body({ text: { format: { type: "json_object" } } }),
   }),
 );
-await show(
+await showStream(
   "responses+temperature",
   await fetch(`${RESOURCE}/responses`, {
     method: "POST",
     headers: auth,
     body: body({ temperature: 0.2 }),
+  }),
+);
+await showStream(
+  "responses plain",
+  await fetch(`${RESOURCE}/responses`, {
+    method: "POST",
+    headers: auth,
+    body: body({}),
+  }),
+);
+await showStream(
+  "responses+json_schema",
+  await fetch(`${RESOURCE}/responses`, {
+    method: "POST",
+    headers: auth,
+    body: body({
+      text: {
+        format: {
+          type: "json_schema",
+          name: "probe",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: { ok: { type: "boolean" } },
+            required: ["ok"],
+            additionalProperties: false,
+          },
+        },
+      },
+    }),
   }),
 );
 await show(

@@ -69,7 +69,9 @@ async function handleMenuClick(): Promise<void> {
     showAlert(
       provider === "grokOAuth"
         ? getString("xai-login-required")
-        : `Please set your API Key in Zotero AI Notes preferences`,
+        : provider === "openaiOAuth"
+          ? getString("chatgpt-login-required")
+          : `Please set your API Key in Zotero AI Notes preferences`,
     );
     return;
   }
