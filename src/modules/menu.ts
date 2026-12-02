@@ -95,8 +95,10 @@ async function processItems(
   let failed = 0;
 
   // Show progress window
+  // closeTime -1: stay open while items are processed; closed explicitly below
   const progressWin = new ztoolkit.ProgressWindow(config.addonName, {
     closeOnClick: false,
+    closeTime: -1,
   }).show();
 
   for (const item of items) {
@@ -137,7 +139,23 @@ async function processItems(
     text: `Complete: ${succeeded} succeeded, ${failed} failed`,
     type: "default",
   });
-  progressWin.startCloseTimer(3000);
+  closeLater(progressWin, 3000);
+}
+
+/**
+ * Close a progress window after a delay.
+ * ProgressWindow.startCloseTimer() runs its timer inside the popup window
+ * itself, and that timer did not fire reliably (the popup stayed open after
+ * a run finished), so the delay is timed here instead.
+ */
+function closeLater(progressWin: { close: () => unknown }, ms: number): void {
+  Zotero.Promise.delay(ms).then(() => {
+    try {
+      progressWin.close();
+    } catch (e) {
+      ztoolkit.log(`Failed to close progress window: ${e}`);
+    }
+  });
 }
 
 /**
@@ -201,11 +219,14 @@ async function processItem(
  * Show an alert dialog
  */
 function showAlert(message: string): void {
-  new ztoolkit.ProgressWindow(config.addonName)
+  const alertWin = new ztoolkit.ProgressWindow(config.addonName, {
+    closeOnClick: true,
+    closeTime: -1,
+  })
     .createLine({
       text: message,
       type: "fail",
     })
-    .show()
-    .startCloseTimer(3000);
+    .show();
+  closeLater(alertWin, 3000);
 }
