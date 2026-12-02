@@ -1,5 +1,6 @@
 import { config } from "../../package.json";
 import { ProviderId, PROVIDERS } from "../modules/llmApi";
+import { getXaiAccessToken } from "../modules/xaiOAuth";
 
 type PluginPrefsMap = _ZoteroTypes.Prefs["PluginPrefsMap"];
 
@@ -52,6 +53,7 @@ export function getProvider(): ProviderId {
 export function getApiKeyForProvider(provider: ProviderId): string | null {
   const keyMap: Record<ProviderId, keyof PluginPrefsMap> = {
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
+    grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,
@@ -78,6 +80,22 @@ export function getApiKey(): string | null {
 }
 
 /**
+ * Resolve the credential for the currently selected provider, refreshing
+ * the SuperGrok OAuth token when needed. Returns null if not configured.
+ */
+export async function resolveApiKey(): Promise<string | null> {
+  if (getProvider() === "grokOAuth") {
+    try {
+      return await getXaiAccessToken();
+    } catch (e) {
+      ztoolkit.log(`SuperGrok token unavailable: ${e}`);
+      return null;
+    }
+  }
+  return getApiKey();
+}
+
+/**
  * Set the API key for a specific provider
  */
 export function setApiKeyForProvider(
@@ -86,6 +104,7 @@ export function setApiKeyForProvider(
 ): void {
   const keyMap: Record<ProviderId, keyof PluginPrefsMap> = {
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
+    grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,

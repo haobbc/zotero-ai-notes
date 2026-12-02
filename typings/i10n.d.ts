@@ -11,6 +11,13 @@ export type FluentMessageId =
   | 'pref-provider'
   | 'pref-refresh-models'
   | 'pref-title'
+  | 'pref-xai-login'
+  | 'pref-xai-logout'
   | 'prefs-title'
   | 'startup-begin'
-  | 'startup-finish';
+  | 'startup-finish'
+  | 'xai-login-required'
+  | 'xai-status-error'
+  | 'xai-status-logged-in'
+  | 'xai-status-logged-out'
+  | 'xai-status-waiting';

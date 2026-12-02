@@ -4,4 +4,8 @@ pref("apiKeyOpenai", "");
 pref("apiKeyAnthropic", "");
 pref("apiKeyGemini", "");
 pref("apiKeyOllama", "");
+pref("xaiOAuthAccessToken", "");
+pref("xaiOAuthRefreshToken", "");
+pref("xaiOAuthExpiresAt", "");
+pref("xaiOAuthEmail", "");
 pref("model", "grok-4");

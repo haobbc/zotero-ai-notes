@@ -5,7 +5,13 @@
 import { SUMMARY_PROMPT, SYSTEM_MESSAGE, PaperSummary } from "./prompts";
 
 // Provider types
-export type ProviderId = "grok" | "openai" | "anthropic" | "gemini" | "ollama";
+export type ProviderId =
+  | "grok"
+  | "grokOAuth"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama";
 
 export interface ProviderConfig {
   name: string;
@@ -18,6 +24,11 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     name: "Grok (xAI)",
     baseUrl: "https://api.x.ai/v1",
     defaultModel: "grok-4",
+  },
+  grokOAuth: {
+    name: "Grok (SuperGrok subscription)",
+    baseUrl: "https://api.x.ai/v1",
+    defaultModel: "grok-4.3",
   },
   openai: {
     name: "OpenAI",
@@ -329,7 +340,7 @@ export async function fetchModels(
     return fetchGeminiModels(apiKey);
   }
 
-  // OpenAI-compatible (Grok, OpenAI, Ollama)
+  // OpenAI-compatible (Grok, Grok OAuth, OpenAI, Ollama)
   const baseUrl = PROVIDERS[provider].baseUrl;
   const headers: Record<string, string> = {};
   if (apiKey) {
@@ -349,7 +360,12 @@ export async function fetchModels(
   }
 
   const data = (await response.json()) as unknown as { data: ModelInfo[] };
-  return data.data || [];
+  const models = data.data || [];
+  if (provider === "grok" || provider === "grokOAuth") {
+    // Image/video generation models cannot produce text summaries
+    return models.filter((m) => !m.id.startsWith("grok-imagine"));
+  }
+  return models;
 }
 
 /**
