@@ -103,7 +103,7 @@ npm test           # Run tests in Zotero
 
 ## Dependencies
 
-- `zotero-plugin-toolkit` ^5.1.2
+- `zotero-plugin-toolkit` ^6.0.0 (import `ZoteroToolkit` from `zotero-plugin-toolkit/ztoolkit`)
 - `zotero-types` ^4.1.2
 - `zotero-plugin-scaffold` ^0.8.6
 - `eslint` ^10.4.0
