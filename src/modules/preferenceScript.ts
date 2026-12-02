@@ -6,6 +6,26 @@ import {
   getModel,
   getProvider,
 } from "../utils/prefs";
+import { getString } from "../utils/locale";
+import {
+  getXaiAccessToken,
+  getXaiAccountEmail,
+  isXaiLoggedIn,
+  logoutXai,
+  pollForToken,
+  requestDeviceCode,
+} from "./xaiOAuth";
+import {
+  CHATGPT_USAGE_URL,
+  getChatGPTAccessToken,
+  getChatGPTAccountEmail,
+  isChatGPTLoggedIn,
+  loginChatGPT,
+  logoutChatGPT,
+} from "./openaiOAuth";
+
+/** Set when the prefs window closes or the user logs out mid-login. */
+let loginCancelled = false;
 
 export async function registerPrefsScripts(_window: Window) {
   if (!addon.data.prefs) {
@@ -22,12 +42,120 @@ export async function registerPrefsScripts(_window: Window) {
 
   // Load the API key for the current provider into the input
   syncApiKeyInput();
+  syncAuthRows();
 
-  // Auto-fetch models if API key is set (or Ollama which needs no key)
-  const provider = getProvider();
-  const apiKey = getApiKeyForProvider(provider);
-  if (apiKey || provider === "ollama") {
+  _window.addEventListener("unload", () => {
+    loginCancelled = true;
+  });
+
+  // Auto-fetch models if credentials are set (or Ollama which needs no key)
+  if (hasCredentials()) {
     await refreshModels(_window);
+  }
+}
+
+function hasCredentials(): boolean {
+  const provider = getProvider();
+  if (provider === "ollama") return true;
+  if (provider === "grokOAuth") return isXaiLoggedIn();
+  if (provider === "openaiOAuth") return isChatGPTLoggedIn();
+  return Boolean(getApiKeyForProvider(provider));
+}
+
+/** Show the login row for a subscription provider, or the API key row. */
+function syncAuthRows() {
+  const provider = getProvider();
+  const xai = provider === "grokOAuth";
+  const chatgpt = provider === "openaiOAuth";
+  const show = (id: string, visible: boolean) =>
+    (el(id) as XULElement | null)?.toggleAttribute("hidden", !visible);
+  show("xai-login-row", xai);
+  show("chatgpt-login-row", chatgpt);
+  show("chatgpt-plan-row", chatgpt);
+  show("apikey-row", !xai && !chatgpt);
+  if (xai) renderXaiStatus();
+  if (chatgpt) renderChatGPTStatus();
+}
+
+function renderChatGPTStatus(text?: string) {
+  const status = el("chatgpt-status") as HTMLElement | null;
+  const loginBtn = el("chatgpt-login") as HTMLButtonElement | null;
+  const logoutBtn = el("chatgpt-logout") as HTMLButtonElement | null;
+  const loggedIn = isChatGPTLoggedIn();
+  if (status) {
+    status.textContent =
+      text ??
+      (loggedIn
+        ? getString("chatgpt-status-logged-in", {
+            args: { email: getChatGPTAccountEmail() || "none" },
+          })
+        : getString("chatgpt-status-logged-out"));
+  }
+  if (loginBtn) loginBtn.hidden = loggedIn;
+  if (logoutBtn) logoutBtn.hidden = !loggedIn;
+}
+
+async function loginWithChatGPT() {
+  const loginBtn = el("chatgpt-login") as HTMLButtonElement | null;
+  if (loginBtn) loginBtn.disabled = true;
+  loginCancelled = false;
+  try {
+    renderChatGPTStatus(getString("chatgpt-status-waiting"));
+    await loginChatGPT(() => loginCancelled);
+    renderChatGPTStatus();
+    await refreshModels(addon.data.prefs!.window);
+  } catch (e) {
+    if (loginCancelled) return;
+    renderChatGPTStatus(
+      getString("chatgpt-status-error", {
+        args: { error: e instanceof Error ? e.message : String(e) },
+      }),
+    );
+  } finally {
+    if (loginBtn) loginBtn.disabled = false;
+  }
+}
+
+function renderXaiStatus(text?: string) {
+  const status = el("xai-status") as HTMLElement | null;
+  const loginBtn = el("xai-login") as HTMLButtonElement | null;
+  const logoutBtn = el("xai-logout") as HTMLButtonElement | null;
+  const loggedIn = isXaiLoggedIn();
+  if (status) {
+    status.textContent =
+      text ??
+      (loggedIn
+        ? getString("xai-status-logged-in", {
+            args: { email: getXaiAccountEmail() || "none" },
+          })
+        : getString("xai-status-logged-out"));
+  }
+  if (loginBtn) loginBtn.hidden = loggedIn;
+  if (logoutBtn) logoutBtn.hidden = !loggedIn;
+}
+
+async function loginXai() {
+  const loginBtn = el("xai-login") as HTMLButtonElement | null;
+  if (loginBtn) loginBtn.disabled = true;
+  loginCancelled = false;
+  try {
+    const code = await requestDeviceCode();
+    renderXaiStatus(
+      getString("xai-status-waiting", { args: { code: code.userCode } }),
+    );
+    Zotero.launchURL(code.verificationUrl);
+    await pollForToken(code, () => loginCancelled);
+    renderXaiStatus();
+    await refreshModels(addon.data.prefs!.window);
+  } catch (e) {
+    if (loginCancelled) return;
+    renderXaiStatus(
+      getString("xai-status-error", {
+        args: { error: e instanceof Error ? e.message : String(e) },
+      }),
+    );
+  } finally {
+    if (loginBtn) loginBtn.disabled = false;
   }
 }
 
@@ -55,6 +183,7 @@ function bindPrefEvents() {
   el("provider")?.addEventListener("command", () => {
     ztoolkit.log("Provider changed");
     syncApiKeyInput();
+    syncAuthRows();
 
     // Set default model for new provider
     const provider = getProvider();
@@ -76,6 +205,31 @@ function bindPrefEvents() {
     refreshModels(addon.data.prefs!.window);
   });
 
+  el("xai-login")?.addEventListener("click", () => {
+    loginXai();
+  });
+
+  el("xai-logout")?.addEventListener("click", () => {
+    loginCancelled = true;
+    logoutXai();
+    renderXaiStatus();
+  });
+
+  el("chatgpt-login")?.addEventListener("click", () => {
+    loginWithChatGPT();
+  });
+
+  el("chatgpt-logout")?.addEventListener("click", () => {
+    loginCancelled = true;
+    logoutChatGPT();
+    renderChatGPTStatus();
+  });
+
+  el("chatgpt-usage")?.addEventListener("click", (event: Event) => {
+    event.preventDefault();
+    Zotero.launchURL(CHATGPT_USAGE_URL);
+  });
+
   // Model select
   el("model")?.addEventListener("command", () => {
     ztoolkit.log("Model changed");
@@ -89,9 +243,8 @@ function bindPrefEvents() {
 
 async function refreshModels(win: Window): Promise<void> {
   const provider = getProvider();
-  const apiKey = getApiKeyForProvider(provider);
-  if (!apiKey && provider !== "ollama") {
-    ztoolkit.log("No API key set, skipping model fetch");
+  if (!hasCredentials()) {
+    ztoolkit.log("No credentials set, skipping model fetch");
     return;
   }
 
@@ -111,7 +264,13 @@ async function refreshModels(win: Window): Promise<void> {
   }
 
   try {
-    const models = await fetchModels(apiKey || "", provider);
+    const apiKey =
+      provider === "grokOAuth"
+        ? await getXaiAccessToken()
+        : provider === "openaiOAuth"
+          ? await getChatGPTAccessToken()
+          : getApiKeyForProvider(provider) || "";
+    const models = await fetchModels(apiKey, provider);
     ztoolkit.log(`Fetched ${models.length} models from ${provider}`);
 
     // Clear existing items

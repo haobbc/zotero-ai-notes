@@ -1,5 +1,7 @@
 import { config } from "../../package.json";
 import { ProviderId, PROVIDERS } from "../modules/llmApi";
+import { getXaiAccessToken } from "../modules/xaiOAuth";
+import { getChatGPTAccessToken } from "../modules/openaiOAuth";
 
 type PluginPrefsMap = _ZoteroTypes.Prefs["PluginPrefsMap"];
 
@@ -52,7 +54,9 @@ export function getProvider(): ProviderId {
 export function getApiKeyForProvider(provider: ProviderId): string | null {
   const keyMap: Record<ProviderId, keyof PluginPrefsMap> = {
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
+    grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
+    openaiOAuth: "chatgptOAuthAccessToken" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,
     ollama: "apiKeyOllama" as keyof PluginPrefsMap,
@@ -78,6 +82,25 @@ export function getApiKey(): string | null {
 }
 
 /**
+ * Resolve the credential for the currently selected provider, refreshing
+ * a subscription OAuth token when needed. Returns null if not configured.
+ */
+export async function resolveApiKey(): Promise<string | null> {
+  const provider = getProvider();
+  if (provider === "grokOAuth" || provider === "openaiOAuth") {
+    try {
+      return provider === "grokOAuth"
+        ? await getXaiAccessToken()
+        : await getChatGPTAccessToken();
+    } catch (e) {
+      ztoolkit.log(`${provider} token unavailable: ${e}`);
+      return null;
+    }
+  }
+  return getApiKey();
+}
+
+/**
  * Set the API key for a specific provider
  */
 export function setApiKeyForProvider(
@@ -86,7 +109,9 @@ export function setApiKeyForProvider(
 ): void {
   const keyMap: Record<ProviderId, keyof PluginPrefsMap> = {
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
+    grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
+    openaiOAuth: "chatgptOAuthAccessToken" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,
     ollama: "apiKeyOllama" as keyof PluginPrefsMap,

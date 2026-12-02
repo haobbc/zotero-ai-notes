@@ -18,7 +18,9 @@
     >
       <menupopup>
         <menuitem label="Grok (xAI)" value="grok" />
+        <menuitem label="Grok (SuperGrok subscription)" value="grokOAuth" />
         <menuitem label="OpenAI" value="openai" />
+        <menuitem label="ChatGPT (subscription)" value="openaiOAuth" />
         <menuitem label="Anthropic (Claude)" value="anthropic" />
         <menuitem label="Gemini (Google)" value="gemini" />
         <menuitem label="Ollama (Local)" value="ollama" />
@@ -26,7 +28,55 @@
     </menulist>
   </hbox>
 
-  <hbox align="center" style="margin-top: 12px">
+  <hbox
+    id="zotero-prefpane-__addonRef__-xai-login-row"
+    align="center"
+    style="margin-top: 12px"
+    hidden="true"
+  >
+    <html:label
+      id="zotero-prefpane-__addonRef__-xai-status"
+      style="flex: 1"
+    ></html:label>
+    <html:button
+      id="zotero-prefpane-__addonRef__-xai-login"
+      style="margin-left: 8px"
+      data-l10n-id="pref-xai-login"
+    ></html:button>
+    <html:button
+      id="zotero-prefpane-__addonRef__-xai-logout"
+      style="margin-left: 8px"
+      data-l10n-id="pref-xai-logout"
+    ></html:button>
+  </hbox>
+
+  <hbox
+    id="zotero-prefpane-__addonRef__-chatgpt-login-row"
+    align="center"
+    style="margin-top: 12px"
+    hidden="true"
+  >
+    <html:label
+      id="zotero-prefpane-__addonRef__-chatgpt-status"
+      style="flex: 1"
+    ></html:label>
+    <html:button
+      id="zotero-prefpane-__addonRef__-chatgpt-login"
+      style="margin-left: 8px"
+      data-l10n-id="pref-chatgpt-login"
+    ></html:button>
+    <html:button
+      id="zotero-prefpane-__addonRef__-chatgpt-logout"
+      style="margin-left: 8px"
+      data-l10n-id="pref-chatgpt-logout"
+    ></html:button>
+  </hbox>
+
+  <hbox
+    id="zotero-prefpane-__addonRef__-apikey-row"
+    align="center"
+    style="margin-top: 12px"
+  >
     <html:label
       for="zotero-prefpane-__addonRef__-apiKey"
       data-l10n-id="pref-api-key"
@@ -58,6 +108,21 @@
       data-l10n-id="pref-refresh-models"
       >↻</html:button
     >
+  </hbox>
+
+  <hbox
+    id="zotero-prefpane-__addonRef__-chatgpt-plan-row"
+    align="center"
+    style="margin-top: 6px"
+    hidden="true"
+  >
+    <html:span data-l10n-id="pref-chatgpt-plan"></html:span>
+    <html:a
+      id="zotero-prefpane-__addonRef__-chatgpt-usage"
+      href="#"
+      style="margin-left: 12px"
+      data-l10n-id="pref-chatgpt-usage"
+    ></html:a>
   </hbox>
 </groupbox>
 <vbox>

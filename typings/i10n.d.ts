@@ -3,14 +3,30 @@
 /* eslint-disable */
 // @ts-nocheck
 export type FluentMessageId =
+  | 'chatgpt-login-required'
+  | 'chatgpt-status-error'
+  | 'chatgpt-status-logged-in'
+  | 'chatgpt-status-logged-out'
+  | 'chatgpt-status-waiting'
   | 'generate-summary-label'
   | 'menuitem-label'
   | 'pref-api-key'
+  | 'pref-chatgpt-login'
+  | 'pref-chatgpt-logout'
+  | 'pref-chatgpt-plan'
+  | 'pref-chatgpt-usage'
   | 'pref-help'
   | 'pref-model'
   | 'pref-provider'
   | 'pref-refresh-models'
   | 'pref-title'
+  | 'pref-xai-login'
+  | 'pref-xai-logout'
   | 'prefs-title'
   | 'startup-begin'
-  | 'startup-finish';
+  | 'startup-finish'
+  | 'xai-login-required'
+  | 'xai-status-error'
+  | 'xai-status-logged-in'
+  | 'xai-status-logged-out'
+  | 'xai-status-waiting';
