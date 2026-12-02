@@ -52,13 +52,9 @@ Current behaviour: `pdfExtract.ts` extracts text from the first 20 pages (`MAX_P
 - Anthropic: API key only.
 - Codex CLI client id for ChatGPT: not planned; the official Sign in with ChatGPT flow is used instead.
 
-## Housekeeping
-
-- [ ] Rebase PR #14 (toolkit 6) onto `main`, test it in Zotero, then merge.
-- [ ] Delete the merged remote branches `feat/supergrok-oauth` and `feat/chatgpt-oauth`.
-
 ## Done
 
 - [x] v1.3.0: SuperGrok subscription sign-in (`grokOAuth`), tested in Zotero 11 beta.
 - [x] v1.3.0: ChatGPT subscription sign-in (`openaiOAuth`) with the official Sign in with ChatGPT flow, tested in Zotero 11 beta.
 - [x] v1.3.0: progress popup now closes after a run finishes.
+- [x] Toolkit upgraded to v6 (PR #14, closes #13): removes the `zotero://plugin` and `zotero://ztoolkit-debug` handlers that toolkit 5 registered.
