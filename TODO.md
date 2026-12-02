@@ -1,40 +1,64 @@
 # TODO
 
+Technical notes for the shipped sign-in flows live in `AGENTS.md`.
+
+## Next
+
+### 1. Meta Muse provider (subscription sign-in)
+
+- [ ] Confirm that Meta allows third-party apps to sign in this way. pi and oh-my-pi both borrow the Muse Code CLI client id; no official statement has been checked yet.
+- [ ] Implement, reusing the device-code code from `xaiOAuth.ts`:
+  - Device authorization: `POST https://auth.meta.com/oidc/device/authorization/`, token polling at `https://auth.meta.com/oidc/device/token/` (header `x-api-version: 1.0.0`). Client id used by pi / oh-my-pi: `1031625952748946`.
+  - The identity token is not accepted for inference. Exchange it for an API key: `POST https://api.meta.ai/muse-code/key` with `Authorization: Bearer <identity token>` and body `{}`; the key lasts about a day.
+  - There is no refresh grant. Re-mint the key with the identity token when it expires; a 401/403 from the mint endpoint means the user must sign in again.
+  - Inference: `https://api.meta.ai/v1`, OpenAI Responses format.
+- [ ] Write a probe under `scripts/oauth-probes/` first, as for xAI and ChatGPT, to confirm the endpoints, the model list and JSON output with a real account.
+
+### 2. PDF input: method and limits
+
+Current behaviour: `pdfExtract.ts` extracts text from the first 20 pages (`MAX_PAGES`), and `llmApi.ts` cuts it to 100,000 characters (30,000 for Ollama). Figures, tables rendered as images and scanned pages are lost. Current models read PDFs and images natively and have much larger context windows.
+
+- [ ] Check, per provider, whether the API accepts a PDF file or page images directly, and the size and page limits (xAI, OpenAI Responses including the ChatGPT-plan route, Anthropic, Gemini, Ollama).
+- [ ] Send the PDF natively where it is supported; keep text extraction as the fallback (Ollama, unsupported models, oversized files).
+- [ ] Replace the fixed 20-page / 100,000-character limits with per-provider limits based on the model's context window.
+- [ ] Decide how to handle long documents (books, theses) that exceed even the larger limits.
+- [ ] On subscription providers a full PDF uses more of the user's plan allowance per paper. Consider a setting for the input mode.
+
+## ChatGPT sign-in follow-ups
+
+- [ ] Handle HTTP 429 `subscription_sharing_usage_limit_exceeded`: stop the batch and point the user to Manage usage, instead of marking each remaining item as failed. Also handle 403 `subscription_sharing_user_not_eligible`.
+- [ ] Show the one-time "You're using your ChatGPT plan" notice after the first sign-in (OpenAI UI guidelines).
+- [ ] Reconsider the default model (`gpt-6.2-sol`): smaller models use the plan allowance more slowly.
+- [ ] Check in Zotero: sign out, then sign in again (reuses the stored client id; so far only exercised by the probe).
+
+## Progress popup
+
+- [ ] Show the failure reason in the popup; it only says "Failed" and the reason goes to the debug log.
+- [ ] Mark papers that already have a PDF-based note as skipped instead of counting them as succeeded.
+- [ ] Localise the hard-coded English strings (`Complete: ...`, `Failed`, the alert messages).
+
 ## Credential storage
 
-- [ ] Move the SuperGrok OAuth tokens (`xaiOAuth*` prefs) from plaintext `prefs.js` into Firefox's login manager (`Services.logins`, the same store Zotero uses for its sync API key).
+- [ ] Move the OAuth tokens (`xaiOAuth*`, `chatgptOAuth*` prefs) from plaintext prefs into Firefox's login manager (`Services.logins`, the same store Zotero uses for its sync API key).
 - [ ] Move the provider API keys (`apiKey*` prefs) into `Services.logins` too.
 - [ ] Migrate existing plaintext prefs automatically on startup, then clear them.
 - [ ] Note in the README: without a Zotero primary password, `key4.db` sits in the same profile folder, so this only protects against casual reading.
 
-## Subscription logins
+## Other providers
 
-- [x] xAI SuperGrok (device-code OAuth): branch `feat/supergrok-oauth`.
-  - The probe (`scripts/oauth-probes/xai-probe.mjs`) confirmed `/v1/models`, `/v1/chat/completions`, `/v1/responses` and refresh all work with the OAuth token.
-  - [ ] Test in real Zotero: log in from the prefs pane, generate a summary, log out.
-- [ ] OpenAI ChatGPT subscription, using the official "Sign in with ChatGPT" open-source flow, not the Codex CLI client_id.
-  - Docs: https://developers.openai.com/siwc/token-sharing-open-source
-  - Flow: loopback `http://127.0.0.1:<port>/auth/callback` with PKCE S256. There is no device-code flow. In Zotero, the listener would be `nsIServerSocket`.
-  - Authorize URL: `https://auth.openai.com/api/accounts/authorize`. Token URL: `https://auth.openai.com/api/accounts/oauth/token`. `resource=https://api.openai.com/v1`.
-  - Scopes: `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct`
-  - First sign-in uses `client_id=dynamic_agent_client` and `agent_name_hint`. The callback returns the issued `client_id` (`oaiapp_...`). Persist it and the stable `ext_agent_host_id` (`urn:uuid:...`).
-  - Inference: `POST https://api.openai.com/v1/responses`, Responses API only. Always send `store:false` and `stream:true`. `temperature` may be rejected. Put the system prompt in `instructions`.
-  - Models: `GET /v1/models`. Keep the entries with `visibility == "list"` and use `slug`.
-  - UI requirements: a "Continue with ChatGPT" button, "Using ChatGPT plan" shown near the model picker, and a "Manage usage" link to https://chatgpt.com/settings/usage.
-  - Probe results (`scripts/oauth-probes/siwc-probe.mjs`, 2026-12-02, real account):
-    - First sign-in returns `client_id=oaiapp_...` in the callback. Later sign-ins with that client_id return no `client_id` param.
-    - The loopback port is free: first sign-in on 1455, second on 1457 with the same client_id, both accepted. Port 1455 is also used by Codex CLI / oh-my-pi, so pick a free port at runtime.
-    - Token response: `access_token`, `refresh_token`, `id_token`, `expires_in` 3600, `earliest_refresh_at`. Refresh returns 200.
-    - `GET /v1/models` 200: `{ models: [{ slug, visibility }] }`, `visibility` is `list` or `hide`.
-    - `POST /v1/responses`: `input` must be a list of messages (a bare string gives 400 "Input must be a list"). Plain, `text.format` `json_object` and `json_schema` all return 200.
-    - `temperature` is rejected: 400 "Unsupported parameter: temperature".
-    - `/v1/chat/completions` is rejected: 401 `rejected_by_access_enforcement`.
-    - Stream: collect `response.output_text.delta` events, finish on `response.completed`.
-  - [x] Implemented as provider `openaiOAuth` on branch `feat/chatgpt-oauth` (based on `feat/supergrok-oauth`): `src/modules/openaiOAuth.ts` (loopback listener via `nsIServerSocket` on an OS-chosen port), `callChatGPTResponses` / `fetchChatGPTModels` in `llmApi.ts`.
-  - [ ] Test in real Zotero: Continue with ChatGPT, generate a summary, sign out, sign in again (second sign-in reuses the stored client id).
-- [ ] Google Antigravity: call the unmodified `agy` CLI over ACP. Never use its OAuth token directly.
-- [ ] Anthropic: API key only. Subscription OAuth is not allowed in third-party apps.
+- [ ] Google AI Ultra plan sign-in. OpenClaw and opencode both use a standard Google OAuth flow (loopback + PKCE, scope `generative-language.peruserquota`) with a client id Google issued to each app. Find Google's documentation and how to obtain a client id. Requests run under the Gemini API unpaid-services data terms.
+- [ ] Gemini free tier: change the default model to one with a free tier and add a hint in the prefs pane about getting a free key and the free-tier data terms.
+- Google Antigravity (`agy`): not planned. The terms allow driving the unmodified CLI, but forbid using it as a raw model proxy for an inference backend, which is what a one-shot summary would be.
+- Anthropic: API key only.
+- Codex CLI client id for ChatGPT: not planned; the official Sign in with ChatGPT flow is used instead.
 
 ## Housekeeping
 
-- [ ] Rebase `feat/supergrok-oauth` after PR #14 (toolkit 6) merges.
+- [ ] Rebase PR #14 (toolkit 6) onto `main`, test it in Zotero, then merge.
+- [ ] Delete the merged remote branches `feat/supergrok-oauth` and `feat/chatgpt-oauth`.
+
+## Done
+
+- [x] v1.3.0: SuperGrok subscription sign-in (`grokOAuth`), tested in Zotero 11 beta.
+- [x] v1.3.0: ChatGPT subscription sign-in (`openaiOAuth`) with the official Sign in with ChatGPT flow, tested in Zotero 11 beta.
+- [x] v1.3.0: progress popup now closes after a run finishes.
