@@ -13,4 +13,6 @@ tsconfig.tsbuildinfo
 .env
 .scaffold
 build
-logsscripts/oauth-probes/siwc-host.json
+logs
+scripts/oauth-probes/siwc-host.json
+

@@ -21,7 +21,17 @@
   - Inference: `POST https://api.openai.com/v1/responses`, Responses API only. Always send `store:false` and `stream:true`. `temperature` may be rejected. Put the system prompt in `instructions`.
   - Models: `GET /v1/models`. Keep the entries with `visibility == "list"` and use `slug`.
   - UI requirements: a "Continue with ChatGPT" button, "Using ChatGPT plan" shown near the model picker, and a "Manage usage" link to https://chatgpt.com/settings/usage.
-  - NEXT: run `node scripts/oauth-probes/siwc-probe.mjs` on a machine with a browser (it was blocked on the headless workstation). Confirm the issued client_id, the models list, JSON output, whether temperature is accepted, whether chat/completions works, and refresh.
+  - Probe results (`scripts/oauth-probes/siwc-probe.mjs`, 2026-12-02, real account):
+    - First sign-in returns `client_id=oaiapp_...` in the callback. Later sign-ins with that client_id return no `client_id` param.
+    - The loopback port is free: first sign-in on 1455, second on 1457 with the same client_id, both accepted. Port 1455 is also used by Codex CLI / oh-my-pi, so pick a free port at runtime.
+    - Token response: `access_token`, `refresh_token`, `id_token`, `expires_in` 3600, `earliest_refresh_at`. Refresh returns 200.
+    - `GET /v1/models` 200: `{ models: [{ slug, visibility }] }`, `visibility` is `list` or `hide`.
+    - `POST /v1/responses`: `input` must be a list of messages (a bare string gives 400 "Input must be a list"). Plain, `text.format` `json_object` and `json_schema` all return 200.
+    - `temperature` is rejected: 400 "Unsupported parameter: temperature".
+    - `/v1/chat/completions` is rejected: 401 `rejected_by_access_enforcement`.
+    - Stream: collect `response.output_text.delta` events, finish on `response.completed`.
+  - [x] Implemented as provider `openaiOAuth` on branch `feat/chatgpt-oauth` (based on `feat/supergrok-oauth`): `src/modules/openaiOAuth.ts` (loopback listener via `nsIServerSocket` on an OS-chosen port), `callChatGPTResponses` / `fetchChatGPTModels` in `llmApi.ts`.
+  - [ ] Test in real Zotero: Continue with ChatGPT, generate a summary, sign out, sign in again (second sign-in reuses the stored client id).
 - [ ] Google Antigravity: call the unmodified `agy` CLI over ACP. Never use its OAuth token directly.
 - [ ] Anthropic: API key only. Subscription OAuth is not allowed in third-party apps.
 

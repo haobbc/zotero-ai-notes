@@ -1,6 +1,7 @@
 import { config } from "../../package.json";
 import { ProviderId, PROVIDERS } from "../modules/llmApi";
 import { getXaiAccessToken } from "../modules/xaiOAuth";
+import { getChatGPTAccessToken } from "../modules/openaiOAuth";
 
 type PluginPrefsMap = _ZoteroTypes.Prefs["PluginPrefsMap"];
 
@@ -55,6 +56,7 @@ export function getApiKeyForProvider(provider: ProviderId): string | null {
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
     grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
+    openaiOAuth: "chatgptOAuthAccessToken" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,
     ollama: "apiKeyOllama" as keyof PluginPrefsMap,
@@ -81,14 +83,17 @@ export function getApiKey(): string | null {
 
 /**
  * Resolve the credential for the currently selected provider, refreshing
- * the SuperGrok OAuth token when needed. Returns null if not configured.
+ * a subscription OAuth token when needed. Returns null if not configured.
  */
 export async function resolveApiKey(): Promise<string | null> {
-  if (getProvider() === "grokOAuth") {
+  const provider = getProvider();
+  if (provider === "grokOAuth" || provider === "openaiOAuth") {
     try {
-      return await getXaiAccessToken();
+      return provider === "grokOAuth"
+        ? await getXaiAccessToken()
+        : await getChatGPTAccessToken();
     } catch (e) {
-      ztoolkit.log(`SuperGrok token unavailable: ${e}`);
+      ztoolkit.log(`${provider} token unavailable: ${e}`);
       return null;
     }
   }
@@ -106,6 +111,7 @@ export function setApiKeyForProvider(
     grok: "apiKeyGrok" as keyof PluginPrefsMap,
     grokOAuth: "xaiOAuthAccessToken" as keyof PluginPrefsMap,
     openai: "apiKeyOpenai" as keyof PluginPrefsMap,
+    openaiOAuth: "chatgptOAuthAccessToken" as keyof PluginPrefsMap,
     anthropic: "apiKeyAnthropic" as keyof PluginPrefsMap,
     gemini: "apiKeyGemini" as keyof PluginPrefsMap,
     ollama: "apiKeyOllama" as keyof PluginPrefsMap,

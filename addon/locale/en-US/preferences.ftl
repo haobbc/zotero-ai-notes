@@ -6,3 +6,7 @@ pref-refresh-models = Refresh Models
 pref-help = { $name } Build { $version } { $time }
 pref-xai-login = Log in with SuperGrok
 pref-xai-logout = Log out
+pref-chatgpt-login = Continue with ChatGPT
+pref-chatgpt-logout = Sign out
+pref-chatgpt-plan = Using ChatGPT plan
+pref-chatgpt-usage = Manage usage

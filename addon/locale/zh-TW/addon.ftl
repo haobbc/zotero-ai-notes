@@ -10,3 +10,11 @@ xai-status-logged-in = 已登入{ $email ->
 }
 xai-status-waiting = 請在瀏覽器中授權，驗證碼：{ $code }
 xai-status-error = 登入失敗：{ $error }
+chatgpt-login-required = 請先在 Zotero AI Notes 設定中以 ChatGPT 登入
+chatgpt-status-logged-out = 尚未登入
+chatgpt-status-logged-in = 已登入{ $email ->
+    [none] {""}
+   *[other] {"："}{ $email }
+}
+chatgpt-status-waiting = 請在瀏覽器中完成登入…
+chatgpt-status-error = 登入失敗：{ $error }

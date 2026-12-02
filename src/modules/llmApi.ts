@@ -9,6 +9,7 @@ export type ProviderId =
   | "grok"
   | "grokOAuth"
   | "openai"
+  | "openaiOAuth"
   | "anthropic"
   | "gemini"
   | "ollama";
@@ -34,6 +35,11 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     name: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o",
+  },
+  openaiOAuth: {
+    name: "ChatGPT (subscription)",
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-6.2-sol",
   },
   anthropic: {
     name: "Anthropic (Claude)",
@@ -105,6 +111,10 @@ export async function generateSummary(
 
   if (provider === "anthropic") {
     const result = await callAnthropic(apiKey, model, prompt);
+    content = result.content;
+    usage = result.usage;
+  } else if (provider === "openaiOAuth") {
+    const result = await callChatGPTResponses(apiKey, model, prompt);
     content = result.content;
     usage = result.usage;
   } else if (provider === "ollama") {
@@ -200,6 +210,82 @@ async function callOpenAICompatible(
       ? `Prompt: ${data.usage.prompt_tokens}, Completion: ${data.usage.completion_tokens}, Total: ${data.usage.total_tokens}`
       : undefined,
   };
+}
+
+/**
+ * Call the Responses API with a ChatGPT-plan token ("Sign in with ChatGPT").
+ * This endpoint only accepts streamed, unstored requests, takes `input` as a
+ * list of messages, and rejects `temperature`. chat/completions is not allowed.
+ */
+async function callChatGPTResponses(
+  accessToken: string,
+  model: string,
+  prompt: string,
+): Promise<{ content: string; usage?: string }> {
+  const response = await fetch(`${PROVIDERS.openaiOAuth.baseUrl}/responses`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      model,
+      store: false,
+      stream: true,
+      instructions: SYSTEM_MESSAGE,
+      input: [
+        { role: "user", content: [{ type: "input_text", text: prompt }] },
+      ],
+      text: { format: { type: "json_object" } },
+    }),
+  });
+
+  const raw = await response.text();
+  if (!response.ok) {
+    ztoolkit.log(`ChatGPT API error: ${response.status} - ${raw}`);
+    throw new Error(
+      `API request failed: ${response.status} ${raw.slice(0, 200)}`,
+    );
+  }
+
+  // Server-sent events: one JSON object per "data:" line.
+  let content = "";
+  let finalText = "";
+  let usage: string | undefined;
+  for (const line of raw.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    let ev: {
+      type?: string;
+      delta?: string;
+      text?: string;
+      message?: string;
+      response?: {
+        error?: { message?: string };
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+    };
+    try {
+      ev = JSON.parse(line.slice(5));
+    } catch {
+      continue; // "[DONE]" or keep-alive
+    }
+    if (ev.type === "response.output_text.delta") {
+      content += ev.delta ?? "";
+    } else if (ev.type === "response.output_text.done") {
+      finalText += ev.text ?? "";
+    } else if (ev.type === "response.completed" && ev.response?.usage) {
+      const u = ev.response.usage;
+      usage = `Input: ${u.input_tokens ?? 0}, Output: ${u.output_tokens ?? 0}`;
+    } else if (ev.type === "response.failed" || ev.type === "error") {
+      throw new Error(
+        `ChatGPT request failed: ${ev.response?.error?.message ?? ev.message ?? "unknown error"}`,
+      );
+    }
+  }
+
+  content = finalText || content;
+  if (!content) throw new Error("No response from ChatGPT");
+  return { content, usage };
 }
 
 /**
@@ -340,6 +426,10 @@ export async function fetchModels(
     return fetchGeminiModels(apiKey);
   }
 
+  if (provider === "openaiOAuth") {
+    return fetchChatGPTModels(apiKey);
+  }
+
   // OpenAI-compatible (Grok, Grok OAuth, OpenAI, Ollama)
   const baseUrl = PROVIDERS[provider].baseUrl;
   const headers: Record<string, string> = {};
@@ -366,6 +456,31 @@ export async function fetchModels(
     return models.filter((m) => !m.id.startsWith("grok-imagine"));
   }
   return models;
+}
+
+/**
+ * Fetch the models a ChatGPT plan can use. The shape differs from the API-key
+ * endpoint: `{ models: [{ slug, visibility }] }`; only "list" ones are selectable.
+ */
+async function fetchChatGPTModels(accessToken: string): Promise<ModelInfo[]> {
+  const response = await fetch(`${PROVIDERS.openaiOAuth.baseUrl}/models`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(
+      `Failed to fetch ChatGPT models: ${response.status} - ${errorText}`,
+    );
+  }
+
+  const data = (await response.json()) as unknown as {
+    models?: Array<{ slug?: string; visibility?: string }>;
+  };
+  return (data.models || [])
+    .filter((m) => m.slug && m.visibility === "list")
+    .map((m) => ({ id: m.slug as string, owned_by: "openai" }));
 }
 
 /**
