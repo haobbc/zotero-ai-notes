@@ -27,6 +27,18 @@ export const SUMMARY_PROMPT = `你是一位頂尖的學術研究員，專精於 
 {text}`;
 
 /**
+ * Stands in for the paper text when the PDF itself is attached to the request.
+ */
+export const PDF_ATTACHED_TEXT =
+  "（論文全文在附加的 PDF 檔案中。請閱讀整份檔案，包含圖、表與掃描頁面的內容。）";
+
+/**
+ * What a summary was generated from: extracted PDF text, the PDF file itself,
+ * or the abstract.
+ */
+export type SourceType = "pdf" | "pdf-file" | "abstract";
+
+/**
  * System message for the LLM
  */
 export const SYSTEM_MESSAGE =
@@ -52,7 +64,7 @@ export function formatSummaryAsHtml(
   summary: PaperSummary,
   title: string,
   citationKey: string,
-  sourceType: "pdf" | "abstract",
+  sourceType: SourceType,
 ): string {
   return `
 <h1>${escapeHtml(title)}</h1>
@@ -60,7 +72,7 @@ export function formatSummaryAsHtml(
 <h2>Metadata</h2>
 <ul>
   <li><strong>Citation Key</strong>: ${escapeHtml(citationKey)}</li>
-  <li><strong>Source</strong>: ${sourceType.toUpperCase()}</li>
+  <li><strong>Source</strong>: ${sourceType.toUpperCase().replace("-", " ")}</li>
 </ul>
 
 <h2>Purpose</h2>

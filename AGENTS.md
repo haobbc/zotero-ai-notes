@@ -27,6 +27,16 @@ Defined in `PROVIDERS` in `src/modules/llmApi.ts`. The provider id is stored in 
 
 Adding a provider touches: `PROVIDERS` and the call/model-list branches in `llmApi.ts`, the two key maps and `resolveApiKey()` in `src/utils/prefs.ts`, the menulist in `addon/content/preferences.xhtml`, and `addon/prefs.js` for any new pref.
 
+## Input Modes
+
+The right-click menu has one item per mode (`InputMode` in `src/modules/menu.ts`).
+
+- **`pdf`:** `readPdfFile()` reads the attachment as base64 and `generateSummaryFromPdf()` sends it as an `input_file` part to `/v1/responses`. Only providers in `PDF_FILE_PROVIDERS` (`llmApi.ts`) support it. Tested in Zotero with `openaiOAuth` and `grokOAuth`; `openai` and `grok` share the APIs but are untested.
+- **`text`:** the original path: `extractPdfText()` (first 20 pages), cut to 100,000 characters.
+- **xAI:** files are rejected on chat completions. On `/v1/responses` the `output` list also holds the server-side document tool's result, so read only the last `message` item (`finalMessageText()`).
+- **Note tags:** `source:pdf-file`, `source:pdf` (extracted text) or `source:abstract`. A `pdf-file` note is never replaced; a `pdf` note is replaced only by PDF mode.
+- Design notes and test results: `docs/directions.md`.
+
 ## Subscription Sign-in
 
 - **Credential lookup:** call `resolveApiKey()` (async), not `getApiKey()`. It refreshes an OAuth token when needed and returns `null` when the user is not signed in.
@@ -34,7 +44,7 @@ Adding a provider touches: `PROVIDERS` and the call/model-list branches in `llmA
 - **ChatGPT (`src/modules/openaiOAuth.ts`):** OpenAI's official Sign in with ChatGPT flow for open-source apps. Do not switch it to the Codex CLI client id.
   - The first sign-in uses `dynamic_agent_client`; the callback returns an `oaiapp_...` client id that is stored and reused. Sign out keeps the client id and host id.
   - The redirect listener is an `nsIServerSocket` on an OS-chosen `127.0.0.1` port. Any loopback port is accepted; 1455 is often taken by Codex CLI.
-  - Requests must go to `/v1/responses` with `store: false`, `stream: true`, `input` as a list of messages, and no `temperature`. `/v1/chat/completions` is rejected.
+  - Requests must go to `/v1/responses` (`callResponses()`) with `store: false`, `stream: true`, `input` as a list of messages, and no `temperature`. `/v1/chat/completions` is rejected.
   - Models come from `/v1/models` as `{ models: [{ slug, visibility }] }`; only `visibility == "list"` is selectable.
 - **UI rules from OpenAI:** keep the "Continue with ChatGPT" button, the "Using ChatGPT plan" label and the "Manage usage" link to `chatgpt.com/settings/usage`.
 - **Storage:** tokens and API keys are plaintext prefs for now. Moving them to `Services.logins` is tracked in `TODO.md`.
@@ -75,7 +85,7 @@ Supported Zotero versions are set by `strict_min_version` / `strict_max_version`
 | `src/index.ts`                    | Create Addon instance, mount globals                |
 | `src/hooks.ts`                    | Lifecycle dispatcher (startup → init, prefs, menu)  |
 | `src/modules/menu.ts`             | Right-click menu, processing loop, progress popup   |
-| `src/modules/pdfExtract.ts`       | PDF text extraction (4 fallback methods)            |
+| `src/modules/pdfExtract.ts`       | PDF text extraction (4 fallbacks), PDF file reading |
 | `src/modules/llmApi.ts`           | Provider table, API calls, model listing            |
 | `src/modules/xaiOAuth.ts`         | SuperGrok sign-in (device code) and token refresh   |
 | `src/modules/openaiOAuth.ts`      | ChatGPT sign-in (loopback + PKCE) and token refresh |
@@ -89,7 +99,7 @@ Supported Zotero versions are set by `strict_min_version` / `strict_max_version`
 ## Build & Dev
 
 ```bash
-npm start          # Dev server with hot reload (needs .env)
+npm start          # Dev server with hot reload (needs .env; use a separate dev profile, see docs/directions.md)
 npm run build      # Production build → .scaffold/build/*.xpi, then tsc --noEmit
 npm run lint:fix   # Prettier + ESLint
 npm test           # Run tests in Zotero

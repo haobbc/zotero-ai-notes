@@ -18,11 +18,15 @@ Technical notes for the shipped sign-in flows live in `AGENTS.md`.
 
 Current behaviour: `pdfExtract.ts` extracts text from the first 20 pages (`MAX_PAGES`), and `llmApi.ts` cuts it to 100,000 characters (30,000 for Ollama). Figures, tables rendered as images and scanned pages are lost. Current models read PDFs and images natively and have much larger context windows.
 
-- [ ] Check, per provider, whether the API accepts a PDF file or page images directly, and the size and page limits (xAI, OpenAI Responses including the ChatGPT-plan route, Anthropic, Gemini, Ollama).
-- [ ] Send the PDF natively where it is supported; keep text extraction as the fallback (Ollama, unsupported models, oversized files).
+- [x] Right-click menu has two items: read the PDF file, or text only. PDF mode works for ChatGPT plan and SuperGrok (tested in Zotero 11 beta); see `docs/directions.md`.
+- [ ] Test PDF mode with an OpenAI API key and an xAI API key (code is in place, untested).
+- [ ] Add PDF mode for Anthropic (`document` block) and Gemini (native API); probe first.
+- [ ] Measure each provider's size and page limits; `MAX_PDF_FILE_BYTES` (30 MB) is a guess. Test a real paper of 20 pages or more.
+- [ ] Fall back to text extraction when a PDF is too large or the provider rejects it.
+- [ ] Ollama: page images for vision models.
 - [ ] Replace the fixed 20-page / 100,000-character limits with per-provider limits based on the model's context window.
 - [ ] Decide how to handle long documents (books, theses) that exceed even the larger limits.
-- [ ] On subscription providers a full PDF uses more of the user's plan allowance per paper. Consider a setting for the input mode.
+- [ ] On subscription providers a full PDF uses more of the user's plan allowance per paper. Measure it on a real paper.
 
 ## ChatGPT sign-in follow-ups
 

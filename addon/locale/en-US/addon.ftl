@@ -1,7 +1,9 @@
 startup-begin = Plugin loading
 startup-finish = Plugin ready
 prefs-title = Zotero AI Notes
-menuitem-label = Generate AI Summary
+menuitem-label-pdf = Generate AI Summary (read PDF)
+menuitem-label-text = Generate AI Summary (text only)
+pdf-mode-unsupported = { $provider } cannot read a PDF file yet. Use “Generate AI Summary (text only)”, or switch to ChatGPT or Grok.
 xai-login-required = Please log in with SuperGrok in Zotero AI Notes preferences
 xai-status-logged-out = Not logged in
 xai-status-logged-in = Logged in{ $email ->

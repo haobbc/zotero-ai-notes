@@ -9,10 +9,10 @@ Generate AI-powered structured summaries for academic papers in Zotero. Works wi
 ## Features
 
 - **AI Paper Summaries** - Right-click any paper to generate a structured summary including research purpose, methodology, key contributions, results, and strengths/limitations
-- **PDF Text Extraction** - Automatically extracts text from PDF attachments (first 20 pages) with multiple fallback methods
+- **Two Input Modes** - Send the PDF file itself so the model reads figures, tables and scanned pages (ChatGPT and Grok), or send extracted text (all providers, first 20 pages)
 - **Abstract Fallback** - If no PDF is available, uses the paper's abstract
 - **Batch Processing** - Select multiple papers and generate summaries for all at once
-- **Smart Deduplication** - Skips papers that already have PDF-based summaries
+- **Smart Deduplication** - Skips papers that already have a summary from the same or a better source; a text-based summary is replaced when you ask for the PDF to be read
 - **Multiple Providers** - Grok (xAI), OpenAI, Anthropic (Claude), Gemini (Google) and Ollama (local)
 - **Subscription Sign-in** - Use a SuperGrok / X Premium or ChatGPT plan instead of an API key
 - **Dynamic Model Selection** - Fetches the models available to your account in preferences
@@ -58,7 +58,9 @@ A Google AI Studio project without billing gets a free tier for some Gemini mode
 ## Usage
 
 1. Select one or more papers in your Zotero library
-2. Right-click → **Generate AI Summary**
+2. Right-click and choose one of:
+   - **Generate AI Summary (read PDF)** - sends the PDF file. Works with ChatGPT and Grok (subscription or API key). Uses more of your plan allowance or API credit per paper.
+   - **Generate AI Summary (text only)** - sends text extracted from the first 20 pages. Works with every provider.
 3. Wait for processing - a progress window shows status for each item
 4. The summary is created as a child note with structured sections
 
