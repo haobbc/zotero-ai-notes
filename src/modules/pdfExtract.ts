@@ -8,6 +8,57 @@
 const MAX_PAGES = 20;
 
 /**
+ * Largest PDF sent to a provider as a file. Providers' own limits have not
+ * been measured yet; this keeps the base64 request body to a sane size.
+ */
+export const MAX_PDF_FILE_BYTES = 30 * 1024 * 1024;
+
+/**
+ * Read the first PDF attachment of an item as base64.
+ *
+ * @param item - Zotero parent item
+ * @returns File name and base64 data, or null if the item has no PDF file
+ * @throws If the PDF is larger than MAX_PDF_FILE_BYTES
+ */
+export async function readPdfFile(
+  item: Zotero.Item,
+): Promise<{ filename: string; base64: string } | null> {
+  for (const attachmentID of item.getAttachments() ?? []) {
+    const attachment = await Zotero.Items.getAsync(attachmentID);
+    if (!attachment) continue;
+    if (attachment.attachmentContentType !== "application/pdf") continue;
+
+    const filePath = await attachment.getFilePathAsync();
+    if (!filePath) {
+      ztoolkit.log(`No file path for attachment ${attachment.id}`);
+      continue;
+    }
+
+    const bytes = await IOUtils.read(filePath);
+    if (bytes.length > MAX_PDF_FILE_BYTES) {
+      throw new Error(
+        `PDF is too large to send (${Math.round(bytes.length / 1048576)} MB)`,
+      );
+    }
+
+    // btoa needs a binary string; build it in chunks to stay under the
+    // argument limit of String.fromCharCode.
+    let binary = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    ztoolkit.log(`Read PDF file: ${filePath} (${bytes.length} bytes)`);
+    return {
+      filename: PathUtils.filename(filePath),
+      base64: Zotero.getMainWindow().btoa(binary),
+    };
+  }
+
+  return null;
+}
+
+/**
  * Extract text from a PDF attachment
  *
  * @param item - Zotero parent item

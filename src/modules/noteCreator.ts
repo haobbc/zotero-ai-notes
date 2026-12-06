@@ -2,7 +2,7 @@
  * Zotero note creation and management
  */
 
-import { PaperSummary, formatSummaryAsHtml } from "./prompts";
+import { PaperSummary, SourceType, formatSummaryAsHtml } from "./prompts";
 
 /**
  * Tag used to identify auto-generated notes
@@ -16,7 +16,7 @@ const AUTO_GENERATED_TAG = "auto-generated";
  * @param summary - Generated summary
  * @param title - Paper title
  * @param citationKey - Citation key
- * @param sourceType - Source type (pdf or abstract)
+ * @param sourceType - Source type (pdf text, pdf file or abstract)
  * @returns Created note item
  */
 export async function createSummaryNote(
@@ -24,7 +24,7 @@ export async function createSummaryNote(
   summary: PaperSummary,
   title: string,
   citationKey: string,
-  sourceType: "pdf" | "abstract",
+  sourceType: SourceType,
 ): Promise<Zotero.Item> {
   // Format summary as HTML
   const htmlContent = formatSummaryAsHtml(
@@ -62,7 +62,7 @@ export async function createSummaryNote(
  */
 export async function findExistingNote(item: Zotero.Item): Promise<{
   note: Zotero.Item;
-  sourceType: "pdf" | "abstract" | "unknown";
+  sourceType: SourceType | "unknown";
 } | null> {
   const noteIDs = item.getNotes();
 
@@ -83,9 +83,13 @@ export async function findExistingNote(item: Zotero.Item): Promise<{
 
     if (hasAutoGenTag) {
       // Determine source type
-      let sourceType: "pdf" | "abstract" | "unknown" = "unknown";
+      let sourceType: SourceType | "unknown" = "unknown";
 
-      if (tags.some((tag: { tag: string }) => tag.tag === "source:pdf")) {
+      if (tags.some((tag: { tag: string }) => tag.tag === "source:pdf-file")) {
+        sourceType = "pdf-file";
+      } else if (
+        tags.some((tag: { tag: string }) => tag.tag === "source:pdf")
+      ) {
         sourceType = "pdf";
       } else if (
         tags.some((tag: { tag: string }) => tag.tag === "source:abstract")
@@ -151,7 +155,7 @@ export async function updateNote(
   summary: PaperSummary,
   title: string,
   citationKey: string,
-  sourceType: "pdf" | "abstract",
+  sourceType: SourceType,
 ): Promise<void> {
   const htmlContent = formatSummaryAsHtml(
     summary,

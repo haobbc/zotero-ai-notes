@@ -2,7 +2,12 @@
  * Unified LLM API client supporting multiple providers
  */
 
-import { SUMMARY_PROMPT, SYSTEM_MESSAGE, PaperSummary } from "./prompts";
+import {
+  SUMMARY_PROMPT,
+  SYSTEM_MESSAGE,
+  PDF_ATTACHED_TEXT,
+  PaperSummary,
+} from "./prompts";
 
 // Provider types
 export type ProviderId =
@@ -89,6 +94,60 @@ interface AnthropicResponse {
   };
 }
 
+/** A PDF to attach to the request instead of extracted text. */
+export interface PdfFile {
+  filename: string;
+  base64: string;
+}
+
+/**
+ * Providers that can take the PDF itself. All of them use the Responses API
+ * for this. Tested with the two subscription providers; "grok" and "openai"
+ * use the same APIs with an API key and have not been tested.
+ */
+const PDF_FILE_PROVIDERS: ProviderId[] = [
+  "openaiOAuth",
+  "grokOAuth",
+  "openai",
+  "grok",
+];
+
+export function supportsPdfFile(provider: ProviderId): boolean {
+  return PDF_FILE_PROVIDERS.includes(provider);
+}
+
+/**
+ * Generate a paper summary from the PDF file itself, so that figures, tables
+ * and scanned pages reach the model.
+ */
+export async function generateSummaryFromPdf(
+  pdf: PdfFile,
+  apiKey: string,
+  model: string,
+  provider: ProviderId,
+): Promise<PaperSummary> {
+  if (!supportsPdfFile(provider)) {
+    throw new Error(`${PROVIDERS[provider].name} cannot take a PDF file`);
+  }
+  const prompt = SUMMARY_PROMPT.replace("{text}", PDF_ATTACHED_TEXT);
+
+  ztoolkit.log(
+    `Calling ${provider} API with model: ${model}, PDF file: ${pdf.filename}`,
+  );
+  const result = await callResponses(
+    PROVIDERS[provider].baseUrl,
+    apiKey,
+    model,
+    prompt,
+    // The ChatGPT-plan route only accepts streamed requests.
+    { pdf, stream: provider === "openaiOAuth" },
+  );
+  if (result.usage) {
+    ztoolkit.log(`Token usage - ${result.usage}`);
+  }
+  return parseSummary(result.content);
+}
+
 /**
  * Generate a paper summary using the selected provider
  */
@@ -114,7 +173,13 @@ export async function generateSummary(
     content = result.content;
     usage = result.usage;
   } else if (provider === "openaiOAuth") {
-    const result = await callChatGPTResponses(apiKey, model, prompt);
+    const result = await callResponses(
+      PROVIDERS.openaiOAuth.baseUrl,
+      apiKey,
+      model,
+      prompt,
+      { stream: true },
+    );
     content = result.content;
     usage = result.usage;
   } else if (provider === "ollama") {
@@ -136,7 +201,13 @@ export async function generateSummary(
     ztoolkit.log(`Token usage - ${usage}`);
   }
 
-  // Parse JSON response
+  return parseSummary(content);
+}
+
+/**
+ * Parse and validate the model's JSON answer.
+ */
+function parseSummary(content: string): PaperSummary {
   try {
     const summary = JSON.parse(content) as PaperSummary;
 
@@ -212,17 +283,50 @@ async function callOpenAICompatible(
   };
 }
 
+/** One item of a Responses API `output` list. */
+interface ResponsesOutputItem {
+  type?: string;
+  content?: Array<{ type?: string; text?: string }>;
+}
+
+/** Text of the final assistant message in a Responses API `output` list. */
+function finalMessageText(output: ResponsesOutputItem[] | undefined): string {
+  const messages = (output ?? []).filter((o) => o.type === "message");
+  const last = messages[messages.length - 1];
+  return (last?.content ?? [])
+    .filter((c) => c.type === "output_text")
+    .map((c) => c.text ?? "")
+    .join("");
+}
+
 /**
- * Call the Responses API with a ChatGPT-plan token ("Sign in with ChatGPT").
- * This endpoint only accepts streamed, unstored requests, takes `input` as a
- * list of messages, and rejects `temperature`. chat/completions is not allowed.
+ * Call the Responses API (`/v1/responses`), optionally with a PDF attached.
+ *
+ * - The ChatGPT-plan route ("Sign in with ChatGPT") only accepts streamed,
+ *   unstored requests, takes `input` as a list of messages, and rejects
+ *   `temperature`. chat/completions is not allowed there.
+ * - xAI only accepts files here, not on chat/completions. It reads the file
+ *   with a server-side tool whose output is also in the response, so only the
+ *   final assistant message is used.
  */
-async function callChatGPTResponses(
+async function callResponses(
+  baseUrl: string,
   accessToken: string,
   model: string,
   prompt: string,
+  options: { pdf?: PdfFile; stream: boolean },
 ): Promise<{ content: string; usage?: string }> {
-  const response = await fetch(`${PROVIDERS.openaiOAuth.baseUrl}/responses`, {
+  const userContent: Array<Record<string, string>> = [];
+  if (options.pdf) {
+    userContent.push({
+      type: "input_file",
+      filename: options.pdf.filename,
+      file_data: `data:application/pdf;base64,${options.pdf.base64}`,
+    });
+  }
+  userContent.push({ type: "input_text", text: prompt });
+
+  const response = await fetch(`${baseUrl}/responses`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -231,37 +335,56 @@ async function callChatGPTResponses(
     body: JSON.stringify({
       model,
       store: false,
-      stream: true,
+      stream: options.stream,
       instructions: SYSTEM_MESSAGE,
-      input: [
-        { role: "user", content: [{ type: "input_text", text: prompt }] },
-      ],
+      input: [{ role: "user", content: userContent }],
       text: { format: { type: "json_object" } },
     }),
   });
 
   const raw = await response.text();
   if (!response.ok) {
-    ztoolkit.log(`ChatGPT API error: ${response.status} - ${raw}`);
+    ztoolkit.log(`Responses API error: ${response.status} - ${raw}`);
     throw new Error(
       `API request failed: ${response.status} ${raw.slice(0, 200)}`,
     );
   }
 
+  type Usage = { input_tokens?: number; output_tokens?: number };
+  const formatUsage = (u: Usage | undefined) =>
+    u
+      ? `Input: ${u.input_tokens ?? 0}, Output: ${u.output_tokens ?? 0}`
+      : undefined;
+
+  if (!options.stream) {
+    const data = JSON.parse(raw) as {
+      output?: ResponsesOutputItem[];
+      usage?: Usage;
+      error?: { message?: string };
+    };
+    const content = finalMessageText(data.output);
+    if (!content) {
+      throw new Error(
+        `No response from API${data.error?.message ? `: ${data.error.message}` : ""}`,
+      );
+    }
+    return { content, usage: formatUsage(data.usage) };
+  }
+
   // Server-sent events: one JSON object per "data:" line.
   let content = "";
-  let finalText = "";
+  let completedText = "";
   let usage: string | undefined;
   for (const line of raw.split("\n")) {
     if (!line.startsWith("data:")) continue;
     let ev: {
       type?: string;
       delta?: string;
-      text?: string;
       message?: string;
       response?: {
         error?: { message?: string };
-        usage?: { input_tokens?: number; output_tokens?: number };
+        output?: ResponsesOutputItem[];
+        usage?: Usage;
       };
     };
     try {
@@ -271,20 +394,18 @@ async function callChatGPTResponses(
     }
     if (ev.type === "response.output_text.delta") {
       content += ev.delta ?? "";
-    } else if (ev.type === "response.output_text.done") {
-      finalText += ev.text ?? "";
-    } else if (ev.type === "response.completed" && ev.response?.usage) {
-      const u = ev.response.usage;
-      usage = `Input: ${u.input_tokens ?? 0}, Output: ${u.output_tokens ?? 0}`;
+    } else if (ev.type === "response.completed") {
+      completedText = finalMessageText(ev.response?.output);
+      usage = formatUsage(ev.response?.usage);
     } else if (ev.type === "response.failed" || ev.type === "error") {
       throw new Error(
-        `ChatGPT request failed: ${ev.response?.error?.message ?? ev.message ?? "unknown error"}`,
+        `Request failed: ${ev.response?.error?.message ?? ev.message ?? "unknown error"}`,
       );
     }
   }
 
-  content = finalText || content;
-  if (!content) throw new Error("No response from ChatGPT");
+  content = completedText || content;
+  if (!content) throw new Error("No response from API");
   return { content, usage };
 }
 

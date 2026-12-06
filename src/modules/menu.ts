@@ -2,9 +2,21 @@
  * Context menu registration and handling
  */
 
-import { extractPdfText, getAbstract, getTitle } from "./pdfExtract";
+import {
+  extractPdfText,
+  readPdfFile,
+  getAbstract,
+  getTitle,
+} from "./pdfExtract";
 import { getCitationKey } from "../utils/citationKey";
-import { generateSummary } from "./llmApi";
+import {
+  generateSummary,
+  generateSummaryFromPdf,
+  supportsPdfFile,
+  PROVIDERS,
+  ProviderId,
+} from "./llmApi";
+import { PaperSummary, SourceType } from "./prompts";
 import {
   createSummaryNote,
   findExistingNote,
@@ -15,27 +27,42 @@ import { getString } from "../utils/locale";
 import { config } from "../../package.json";
 
 /**
- * Register the context menu item using Zotero.MenuManager (Zotero 8+)
+ * How the paper is given to the model:
+ * - "pdf": the PDF file itself, so figures, tables and scanned pages are read
+ * - "text": text extracted from the PDF
+ */
+export type InputMode = "pdf" | "text";
+
+/**
+ * Register the context menu items using Zotero.MenuManager (Zotero 8+).
+ * One item per input mode.
  */
 export function registerMenu(): void {
+  const item = (
+    mode: InputMode,
+    labelId: "menuitem-label-pdf" | "menuitem-label-text",
+    fallback: string,
+  ) => ({
+    menuType: "menuitem" as const,
+    icon: `chrome://${config.addonRef}/content/icons/favicon.png`,
+    onShowing: (
+      _event: Event,
+      context: { menuElem: { setAttribute: (k: string, v: string) => void } },
+    ) => {
+      context.menuElem.setAttribute("label", getString(labelId) || fallback);
+    },
+    onCommand: () => {
+      handleMenuClick(mode);
+    },
+  });
+
   Zotero.MenuManager.registerMenu({
     menuID: `${config.addonRef}-generate-summary`,
     pluginID: config.addonID,
     target: "main/library/item",
     menus: [
-      {
-        menuType: "menuitem",
-        icon: `chrome://${config.addonRef}/content/icons/favicon.png`,
-        onShowing: (_event, context) => {
-          context.menuElem.setAttribute(
-            "label",
-            getString("menuitem-label") || "Generate AI Summary",
-          );
-        },
-        onCommand: () => {
-          handleMenuClick();
-        },
-      },
+      item("pdf", "menuitem-label-pdf", "Generate AI Summary (read PDF)"),
+      item("text", "menuitem-label-text", "Generate AI Summary (text only)"),
     ],
   });
 
@@ -45,7 +72,7 @@ export function registerMenu(): void {
 /**
  * Handle menu click event
  */
-async function handleMenuClick(): Promise<void> {
+async function handleMenuClick(mode: InputMode): Promise<void> {
   const zoteroPane = Zotero.getActiveZoteroPane();
   const items = zoteroPane.getSelectedItems();
 
@@ -62,8 +89,17 @@ async function handleMenuClick(): Promise<void> {
     return;
   }
 
-  // Check API key (Ollama doesn't need one)
   const provider = getProvider();
+  if (mode === "pdf" && !supportsPdfFile(provider)) {
+    showAlert(
+      getString("pdf-mode-unsupported", {
+        args: { provider: PROVIDERS[provider].name },
+      }),
+    );
+    return;
+  }
+
+  // Check API key (Ollama doesn't need one)
   const apiKey = await resolveApiKey();
   if (apiKey === null) {
     showAlert(
@@ -79,7 +115,7 @@ async function handleMenuClick(): Promise<void> {
   const model = getModel();
 
   // Process items
-  await processItems(regularItems, apiKey, model, provider);
+  await processItems(regularItems, apiKey, model, provider, mode);
 }
 
 /**
@@ -89,7 +125,8 @@ async function processItems(
   items: Zotero.Item[],
   apiKey: string,
   model: string,
-  provider: import("./llmApi").ProviderId,
+  provider: ProviderId,
+  mode: InputMode,
 ): Promise<void> {
   const total = items.length;
   let processed = 0;
@@ -117,7 +154,7 @@ async function processItems(
     });
 
     try {
-      await processItem(item, apiKey, model, provider);
+      await processItem(item, apiKey, model, provider, mode);
       progressWin.changeLine({
         progress: 100,
         type: "success",
@@ -167,44 +204,64 @@ async function processItem(
   item: Zotero.Item,
   apiKey: string,
   model: string,
-  provider: import("./llmApi").ProviderId,
+  provider: ProviderId,
+  mode: InputMode,
 ): Promise<void> {
   const title = getTitle(item);
   const citationKey = getCitationKey(item);
 
   ztoolkit.log(`Processing: ${title}`);
 
-  // Check for existing note
+  // Check for existing note. A note made from the PDF file is never replaced
+  // by one made from extracted text; a text-based note is replaced when the
+  // PDF file is requested.
   const existingNote = await findExistingNote(item);
-  if (existingNote && existingNote.sourceType === "pdf") {
-    ztoolkit.log(`Skipping - already has PDF-based note`);
+  if (
+    existingNote &&
+    (existingNote.sourceType === "pdf-file" ||
+      (existingNote.sourceType === "pdf" && mode === "text"))
+  ) {
+    ztoolkit.log(
+      `Skipping - already has a note from ${existingNote.sourceType}`,
+    );
     return;
   }
 
-  // Try to extract PDF text
-  const pdfText = await extractPdfText(item);
+  let summary: PaperSummary | null = null;
+  let sourceType: SourceType = "abstract";
 
-  let text: string;
-  let sourceType: "pdf" | "abstract";
-
-  if (pdfText && pdfText.trim().length > 100) {
-    text = pdfText;
-    sourceType = "pdf";
-    ztoolkit.log(`Using PDF text (${text.length} chars)`);
-  } else {
-    // Fallback to abstract
-    const abstract = getAbstract(item);
-    if (!abstract) {
-      throw new Error("No PDF or abstract available");
+  if (mode === "pdf") {
+    const pdf = await readPdfFile(item);
+    if (pdf) {
+      ztoolkit.log(`Calling ${provider} API with the PDF file...`);
+      summary = await generateSummaryFromPdf(pdf, apiKey, model, provider);
+      sourceType = "pdf-file";
     }
-    text = abstract;
-    sourceType = "abstract";
-    ztoolkit.log(`Using abstract (${text.length} chars)`);
   }
 
-  // Generate summary
-  ztoolkit.log(`Calling ${provider} API...`);
-  const summary = await generateSummary(text, apiKey, model, provider);
+  if (!summary) {
+    let text: string;
+    // In PDF mode we only get here when the item has no PDF file.
+    const pdfText = mode === "text" ? await extractPdfText(item) : null;
+
+    if (pdfText && pdfText.trim().length > 100) {
+      text = pdfText;
+      sourceType = "pdf";
+      ztoolkit.log(`Using PDF text (${text.length} chars)`);
+    } else {
+      // Fallback to abstract
+      const abstract = getAbstract(item);
+      if (!abstract) {
+        throw new Error("No PDF or abstract available");
+      }
+      text = abstract;
+      sourceType = "abstract";
+      ztoolkit.log(`Using abstract (${text.length} chars)`);
+    }
+
+    ztoolkit.log(`Calling ${provider} API...`);
+    summary = await generateSummary(text, apiKey, model, provider);
+  }
 
   // Delete existing auto-generated notes if any
   if (existingNote) {
